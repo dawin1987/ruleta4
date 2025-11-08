@@ -1,0 +1,688 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ruleta de Nombres</title>
+    <!-- Carga de Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Carga de Librerías -->
+    <!-- QRCode.js -->
+    <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+    <!-- Canvas Confetti -->
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+
+    <style>
+        /* Estilos adicionales */
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        
+        /* Contenedor de la ruleta y el indicador */
+        .roulette-container {
+            position: relative;
+            width: 350px;
+            height: 350px;
+            margin: 20px auto;
+        }
+
+        #roulette-canvas {
+            width: 100%;
+            height: 100%;
+            transition: transform 5s cubic-bezier(0.25, 0.1, 0.25, 1);
+            border-radius: 50%;
+            border: 8px solid #f3f4f6; /* bg-gray-100 */
+            box-shadow: 0 10px 25px rgba(0,0,0,0.1);
+        }
+        
+        /* Indicador (flecha) */
+        .roulette-pointer {
+            position: absolute;
+            top: 50%;
+            right: -20px;
+            transform: translateY(-50%) translateX(100%);
+            width: 0;
+            height: 0;
+            border-top: 25px solid transparent;
+            border-bottom: 25px solid transparent;
+            border-left: 40px solid #ef4444; /* red-500 */
+            z-index: 10;
+        }
+        
+        /* Sombra de la flecha */
+        .roulette-pointer::before {
+            content: '';
+            position: absolute;
+            top: -20px;
+            left: -45px;
+            width: 0;
+            height: 0;
+            border-top: 20px solid transparent;
+            border-bottom: 20px solid transparent;
+            border-left: 35px solid rgba(0,0,0,0.1);
+            transform: scale(1.1);
+            z-index: -1;
+        }
+
+        /* Ocultar elementos */
+        .hidden {
+            display: none;
+        }
+    </style>
+</head>
+<body class="bg-gray-50 text-gray-800">
+
+    <!-- VISTA DE ANFITRIÓN (HOST) -->
+    <div id="host-view" class="max-w-7xl mx-auto p-4 md:p-8">
+        <h1 class="text-4xl font-bold text-center text-indigo-600 mb-8">Ruleta de Nombres</h1>
+        
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+            
+            <!-- Columna Izquierda: Controles y Listas -->
+            <div class="lg:col-span-1 space-y-6">
+                
+                <!-- Controles del Juego -->
+                <div class="bg-white p-6 rounded-2xl shadow-lg">
+                    <h2 class="text-2xl font-semibold mb-4">Controles</h2>
+                    <div class="space-y-3">
+                        <button id="new-game-btn" class="w-full bg-indigo-600 text-white font-bold py-3 px-4 rounded-xl hover:bg-indigo-700 transition duration-300 shadow-md">
+                            🚀 Nuevo Juego
+                        </button>
+                        <button id="spin-btn" class="w-full bg-green-500 text-white font-bold py-3 px-4 rounded-xl hover:bg-green-600 transition duration-300 shadow-md disabled:bg-gray-300" disabled>
+                            🎉 GIRAR RULETA
+                        </button>
+                        <button id="end-game-btn" class="w-full bg-red-500 text-white font-bold py-3 px-4 rounded-xl hover:bg-red-600 transition duration-300 shadow-md disabled:bg-gray-300" disabled>
+                            🔒 Finalizar Juego
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Añadir Participante -->
+                <div class="bg-white p-6 rounded-2xl shadow-lg">
+                    <h2 class="text-2xl font-semibold mb-4">Añadir Participante</h2>
+                    <form id="add-participant-form" class="flex space-x-2">
+                        <input type="text" id="participant-name-input" placeholder="Nombre..." class="flex-grow border border-gray-300 p-3 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500" required>
+                        <button type="submit" class="bg-blue-500 text-white font-semibold px-5 py-3 rounded-xl hover:bg-blue-600 transition duration-300 shadow-md">
+                            Añadir
+                        </button>
+                    </form>
+                </div>
+
+                <!-- Información del Juego (QR) -->
+                <div id="game-info" class="bg-white p-6 rounded-2xl shadow-lg space-y-4 hidden">
+                    <h2 class="text-2xl font-semibold mb-4">¡Únete al Juego!</h2>
+                    <div id="qrcode" class="flex justify-center items-center p-2 border rounded-xl"></div>
+                    <p class="text-center font-mono bg-gray-100 p-2 rounded-lg">
+                        ID del Juego: <span id="game-id-display" class="font-bold"></span>
+                    </p>
+                    <p class="text-center text-sm text-gray-500">Escanea el QR o comparte el ID.</p>
+                </div>
+            </div>
+
+            <!-- Columna Central: Ruleta -->
+            <div class="lg:col-span-1 flex justify-center items-center">
+                <div class="roulette-container">
+                    <div class="roulette-pointer"></div>
+                    <canvas id="roulette-canvas" width="350" height="350"></canvas>
+                </div>
+            </div>
+
+            <!-- Columna Derecha: Listas -->
+            <div class="lg:col-span-1 space-y-6">
+                <!-- Lista de Participantes -->
+                <div class="bg-white p-6 rounded-2xl shadow-lg h-64 overflow-y-auto">
+                    <h2 class="text-2xl font-semibold mb-4">Participantes (<span id="participant-count">0</span>)</h2>
+                    <ul id="participant-list" class="space-y-2">
+                        <!-- Nombres se añaden aquí -->
+                        <li class="text-gray-400">Esperando participantes...</li>
+                    </ul>
+                </div>
+
+                <!-- Lista de Ganadores -->
+                <div class="bg-white p-6 rounded-2xl shadow-lg h-64 overflow-y-auto">
+                    <h2 class="text-2xl font-semibold mb-4">Ganadores</h2>
+                    <ul id="winner-list" class="space-y-2">
+                        <!-- Ganadores se añaden aquí -->
+                        <li class="text-gray-400">Aún no hay ganadores.</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- VISTA DE PARTICIPANTE -->
+    <div id="participant-view" class="hidden max-w-lg mx-auto p-8 mt-20 bg-white rounded-2xl shadow-2xl">
+        <h1 class="text-4xl font-bold text-center text-indigo-600 mb-8">¡Únete al Juego!</h1>
+        <form id="participant-form" class="space-y-4">
+            <div>
+                <label for="participant-name" class="block text-lg font-medium text-gray-700 mb-1">Tu Nombre</label>
+                <input type="text" id="participant-name" class="w-full border border-gray-300 p-4 rounded-xl text-lg focus:outline-none focus:ring-2 focus:ring-indigo-500" required>
+            </div>
+            <button type="submit" class="w-full bg-indigo-600 text-white font-bold py-4 px-6 rounded-xl text-lg hover:bg-indigo-700 transition duration-300 shadow-md">
+                ¡Enviar mi nombre!
+            </button>
+        </form>
+        <p id="participant-message" class="mt-6 text-center text-xl font-medium"></p>
+    </div>
+
+    <!-- Modal de Ganador -->
+    <div id="winner-modal" class="hidden fixed inset-0 bg-black bg-opacity-75 flex justify-center items-center z-50 p-4">
+        <div class="bg-white rounded-2xl p-8 md:p-12 text-center shadow-2xl transform transition-all scale-95">
+            <h2 class="text-2xl font-light mb-2">El ganador es...</h2>
+            <p id="winner-name" class="text-5xl md:text-7xl font-extrabold text-indigo-600 mb-8"></p>
+            <button id="close-modal-btn" class="bg-gray-700 text-white font-bold py-3 px-6 rounded-xl hover:bg-gray-800 transition duration-300">
+                Cerrar
+            </button>
+        </div>
+    </div>
+
+
+    <!-- Firebase SDKs -->
+    <script type="module">
+        // Importar funciones de Firebase
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { 
+            getFirestore, 
+            doc, 
+            setDoc, 
+            getDoc, 
+            updateDoc, 
+            onSnapshot, 
+            arrayUnion,
+            setLogLevel
+        } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // --- Configuración Global de Firebase ---
+        
+        // Usar variables globales proporcionadas por el entorno
+        const firebaseConfig = typeof __firebase_config !== 'undefined' 
+            ? JSON.parse(__firebase_config) 
+            : { apiKey: "DEFAULT_API_KEY", authDomain: "DEFAULT_AUTH_DOMAIN", projectId: "DEFAULT_PROJECT_ID" }; // Fallback
+        
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+
+        // Inicializar Firebase
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+        setLogLevel('Debug'); // Para ver logs de Firestore en la consola
+
+        let userId = null; // Se definirá después de la autenticación
+        
+        // --- Variables de Estado Global (Anfitrión) ---
+        let currentGameId = null;
+        let participants = [];
+        let winners = [];
+        let gameStatus = 'closed';
+        let unsubscribeGame = null; // Para limpiar el listener de onSnapshot
+        let isSpinning = false;
+        let rotation = 0; // Rotación actual de la ruleta
+
+        // --- DOM Elements (Anfitrión) ---
+        const hostView = document.getElementById('host-view');
+        const newGameBtn = document.getElementById('new-game-btn');
+        const spinBtn = document.getElementById('spin-btn');
+        const endBtn = document.getElementById('end-game-btn');
+        const addForm = document.getElementById('add-participant-form');
+        const nameInput = document.getElementById('participant-name-input');
+        const gameInfoBox = document.getElementById('game-info');
+        const qrcodeDiv = document.getElementById('qrcode');
+        const gameIdDisplay = document.getElementById('game-id-display');
+        const participantList = document.getElementById('participant-list');
+        const participantCount = document.getElementById('participant-count');
+        const winnerList = document.getElementById('winner-list');
+        const canvas = document.getElementById('roulette-canvas');
+        const ctx = canvas.getContext('2d');
+        const winnerModal = document.getElementById('winner-modal');
+        const winnerName = document.getElementById('winner-name');
+        const closeModalBtn = document.getElementById('close-modal-btn');
+
+        // --- DOM Elements (Participante) ---
+        const participantView = document.getElementById('participant-view');
+        const participantForm = document.getElementById('participant-form');
+        const participantNameInput = document.getElementById('participant-name');
+        const participantMessage = document.getElementById('participant-message');
+
+        // --- Funciones de Lógica de la Ruleta (Canvas) ---
+
+        /** Dibuja la ruleta en el canvas */
+        function drawRoulette() {
+            if (participants.length === 0) {
+                // Dibujar estado vacío
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                ctx.fillStyle = '#f9f9f9';
+                ctx.beginPath();
+                ctx.arc(175, 175, 175, 0, 2 * Math.PI);
+                ctx.fill();
+                ctx.fillStyle = '#ccc';
+                ctx.font = '20px Arial';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText('Esperando...', 175, 175);
+                return;
+            }
+
+            const arcSize = (2 * Math.PI) / participants.length;
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            ctx.save();
+            ctx.translate(175, 175); // Mover al centro
+
+            for (let i = 0; i < participants.length; i++) {
+                const participant = participants[i];
+                const angle = i * arcSize;
+
+                // Dibujar segmento
+                ctx.beginPath();
+                ctx.moveTo(0, 0); // Centro
+                ctx.arc(0, 0, 175, angle, angle + arcSize);
+                ctx.closePath();
+                ctx.fillStyle = participant.color;
+                ctx.fill();
+
+                // Dibujar borde del segmento
+                ctx.strokeStyle = '#fff';
+                ctx.lineWidth = 1;
+                ctx.stroke();
+
+                // Dibujar texto (nombre)
+                ctx.save();
+                ctx.fillStyle = '#fff';
+                ctx.font = 'bold 16px Arial';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                
+                const textAngle = angle + arcSize / 2;
+                ctx.rotate(textAngle);
+                
+                // Medir el texto para no pasarse
+                let name = participant.name;
+                const maxTextWidth = 140; // Máximo ancho del texto
+                if (ctx.measureText(name).width > maxTextWidth) {
+                    while (ctx.measureText(name + '...').width > maxTextWidth && name.length > 1) {
+                        name = name.substring(0, name.length - 1);
+                    }
+                    name += '...';
+                }
+                
+                ctx.fillText(name, 100, 0); // Escribir texto a 100px del centro
+                ctx.restore();
+            }
+            ctx.restore();
+        }
+
+        // --- Funciones de Lógica del Anfitrión ---
+
+        /** Inicia un nuevo juego */
+        async function handleNewGame() {
+            // Limpiar listener anterior si existe
+            if (unsubscribeGame) {
+                unsubscribeGame();
+                unsubscribeGame = null;
+            }
+
+            currentGameId = Date.now().toString();
+            gameStatus = 'open';
+            participants = [];
+            winners = [];
+
+            // 1. Crear documento en Firestore
+            const gameRef = doc(db, `artifacts/${appId}/public/data/games`, currentGameId);
+            try {
+                await setDoc(gameRef, {
+                    gameId: currentGameId,
+                    status: 'open',
+                    participants: [],
+                    winners: []
+                });
+
+                // 2. Generar URL y QR
+                const url = `${window.location.origin}${window.location.pathname}?juego=${currentGameId}`;
+                qrcodeDiv.innerHTML = ''; // Limpiar QR anterior
+                new QRCode(qrcodeDiv, {
+                    text: url,
+                    width: 200,
+                    height: 200,
+                    colorDark : "#000000",
+                    colorLight : "#ffffff",
+                    correctLevel : QRCode.CorrectLevel.H
+                });
+                
+                // 3. Mostrar info del juego
+                gameIdDisplay.textContent = currentGameId;
+                gameInfoBox.classList.remove('hidden');
+
+                // 4. Activar listener
+                listenToGame(currentGameId);
+
+                // 5. Actualizar UI
+                updateUI();
+                
+            } catch (error) {
+                console.error("Error al crear nuevo juego:", error);
+                alert("Error al crear nuevo juego. Revisa la consola.");
+            }
+        }
+
+        /** Escucha cambios en el documento del juego */
+        function listenToGame(gameId) {
+            const gameRef = doc(db, `artifacts/${appId}/public/data/games`, gameId);
+            unsubscribeGame = onSnapshot(gameRef, (docSnap) => {
+                if (docSnap.exists()) {
+                    const data = docSnap.data();
+                    participants = data.participants || [];
+                    winners = data.winners || [];
+                    gameStatus = data.status;
+
+                    console.log("Datos actualizados:", data);
+
+                    // Actualizar UI
+                    drawRoulette();
+                    updateParticipantList();
+                    updateWinnerList();
+                    updateUI();
+                } else {
+                    console.warn("El documento del juego ya no existe.");
+                }
+            }, (error) => {
+                console.error("Error en onSnapshot:", error);
+            });
+        }
+
+        /** Actualiza el estado de los botones y UI del anfitrión */
+        function updateUI() {
+            // Botón de girar: necesita al menos 2 participantes y juego abierto
+            spinBtn.disabled = participants.length < 2 || gameStatus === 'closed' || isSpinning;
+            // Botón de finalizar: necesita juego abierto
+            endBtn.disabled = gameStatus === 'closed';
+            // Formulario de añadir: necesita juego abierto
+            addForm.querySelector('button').disabled = gameStatus === 'closed';
+            addForm.querySelector('input').disabled = gameStatus === 'closed';
+
+            if (gameStatus === 'closed') {
+                addForm.querySelector('input').placeholder = "Juego finalizado";
+            } else {
+                addForm.querySelector('input').placeholder = "Nombre...";
+            }
+        }
+
+        /** Actualiza la lista de participantes en el DOM */
+        function updateParticipantList() {
+            participantList.innerHTML = '';
+            participantCount.textContent = participants.length;
+
+            if (participants.length === 0) {
+                participantList.innerHTML = '<li class="text-gray-400">Esperando participantes...</li>';
+                return;
+            }
+
+            participants.forEach(p => {
+                const li = document.createElement('li');
+                li.className = 'flex items-center space-x-2 font-medium';
+                li.innerHTML = `
+                    <span class="w-4 h-4 rounded-full" style="background-color: ${p.color};"></span>
+                    <span>${p.name}</span>
+                `;
+                participantList.appendChild(li);
+            });
+        }
+
+        /** Actualiza la lista de ganadores en el DOM */
+        function updateWinnerList() {
+            winnerList.innerHTML = '';
+            if (winners.length === 0) {
+                winnerList.innerHTML = '<li class="text-gray-400">Aún no hay ganadores.</li>';
+                return;
+            }
+
+            winners.forEach((winnerName, index) => {
+                const li = document.createElement('li');
+                li.className = 'font-semibold text-lg';
+                li.innerHTML = `🏆 ${index + 1}. ${winnerName}`;
+                winnerList.appendChild(li);
+            });
+        }
+
+        /** Maneja el envío del formulario de añadir participante (anfitrión) */
+        async function handleAddParticipant(e) {
+            e.preventDefault();
+            const name = nameInput.value.trim();
+            if (!name || !currentGameId || gameStatus === 'closed') {
+                return;
+            }
+
+            const newParticipant = {
+                name: name,
+                color: getRandomColor()
+            };
+
+            // Actualizar en Firestore usando arrayUnion
+            const gameRef = doc(db, `artifacts/${appId}/public/data/games`, currentGameId);
+            try {
+                await updateDoc(gameRef, {
+                    participants: arrayUnion(newParticipant)
+                });
+                nameInput.value = ''; // Limpiar input
+            } catch (error) {
+                console.error("Error al añadir participante:", error);
+            }
+        }
+
+        /** Inicia el giro de la ruleta */
+        function handleSpin() {
+            if (isSpinning || participants.length < 2) return;
+
+            isSpinning = true;
+            spinBtn.disabled = true;
+
+            const totalParticipants = participants.length;
+            const arcSize = 360 / totalParticipants;
+            
+            // 1. Elegir un ganador
+            const winnerIndex = Math.floor(Math.random() * totalParticipants);
+            const winner = participants[winnerIndex];
+
+            // 2. Calcular ángulo de detención
+            // El indicador está a las 3 en punto (0 grados o 360 grados)
+            // Queremos que el *medio* del segmento del ganador termine en el indicador.
+            const targetAngle = (winnerIndex * arcSize) + (arcSize / 2);
+            
+            // 3. Calcular rotación final
+            // Queremos varias vueltas + el ángulo de detención
+            const extraRotations = 5 * 360; // 5 vueltas completas
+            // La rotación es en sentido anti-horario, así que restamos el ángulo.
+            // 360 - targetAngle para alinear.
+            const finalRotation = rotation + extraRotations + (360 - targetAngle);
+
+            rotation = finalRotation; // Guardar la nueva rotación
+            
+            // 4. Aplicar animación
+            canvas.style.transform = `rotate(${finalRotation}deg)`;
+
+            // 5. Esperar a que termine la animación (5s)
+            setTimeout(async () => {
+                isSpinning = false;
+                spinBtn.disabled = false; // Re-habilitar
+
+                // 6. Mostrar ganador y confeti
+                showWinnerModal(winner.name);
+                confetti({
+                    particleCount: 150,
+                    spread: 70,
+                    origin: { y: 0.6 }
+                });
+
+                // 7. Actualizar Firestore
+                try {
+                    const gameRef = doc(db, `artifacts/${appId}/public/data/games`, currentGameId);
+                    
+                    // Crear un nuevo array de participantes sin el ganador
+                    const newParticipants = participants.filter(p => p.name !== winner.name);
+
+                    await updateDoc(gameRef, {
+                        winners: arrayUnion(winner.name),
+                        participants: newParticipants // Sobrescribir el array sin el ganador
+                    });
+                    
+                    // La ruleta y las listas se actualizarán automáticamente por onSnapshot
+
+                } catch (error) {
+                    console.error("Error al registrar ganador:", error);
+                }
+
+            }, 5100); // 5.1 segundos para dar margen a la transición CSS
+        }
+
+        /** Finaliza el juego */
+        async function handleEndGame() {
+            if (!currentGameId || gameStatus === 'closed') return;
+
+            const gameRef = doc(db, `artifacts/${appId}/public/data/games`, currentGameId);
+            try {
+                await updateDoc(gameRef, {
+                    status: 'closed'
+                });
+                // La UI se actualiza por onSnapshot
+            } catch (error) {
+                console.error("Error al finalizar el juego:", error);
+            }
+        }
+
+        /** Muestra el modal de ganador */
+        function showWinnerModal(name) {
+            winnerName.textContent = name;
+            winnerModal.classList.remove('hidden');
+            winnerModal.classList.add('flex');
+            // Escalar a 1
+            setTimeout(() => {
+                winnerModal.querySelector('div').classList.remove('scale-95');
+            }, 10);
+        }
+
+        /** Cierra el modal de ganador */
+        function closeWinnerModal() {
+            winnerModal.querySelector('div').classList.add('scale-95');
+            winnerModal.classList.add('hidden');
+            winnerModal.classList.remove('flex');
+        }
+
+        // --- Funciones de Lógica del Participante ---
+
+        /** Inicializa la vista de participante */
+        function initParticipantView(gameId) {
+            participantForm.addEventListener('submit', (e) => handleParticipantSubmit(e, gameId));
+        }
+
+        /** Maneja el envío del formulario del participante */
+        async function handleParticipantSubmit(e, gameId) {
+            e.preventDefault();
+            const name = participantNameInput.value.trim();
+            if (!name) return;
+
+            const gameRef = doc(db, `artifacts/${appId}/public/data/games`, gameId);
+            
+            try {
+                // 1. Comprobar estado del juego
+                const docSnap = await getDoc(gameRef);
+
+                if (!docSnap.exists()) {
+                    participantMessage.textContent = "Error: Juego no encontrado.";
+                    participantMessage.className = "mt-6 text-center text-xl font-medium text-red-600";
+                    return;
+                }
+
+                const gameData = docSnap.data();
+
+                if (gameData.status === 'closed') {
+                    participantMessage.textContent = "Lo sentimos, el juego ya ha finalizado.";
+                    participantMessage.className = "mt-6 text-center text-xl font-medium text-yellow-600";
+                    participantForm.querySelector('button').disabled = true;
+                    participantForm.querySelector('input').disabled = true;
+                    return;
+                }
+                
+                // 2. Si está abierto, añadir participante
+                const newParticipant = {
+                    name: name,
+                    color: getRandomColor()
+                };
+
+                await updateDoc(gameRef, {
+                    participants: arrayUnion(newParticipant)
+                });
+                
+                // 3. Mostrar éxito
+                participantMessage.textContent = "¡Éxito! Has sido añadido a la ruleta.";
+                participantMessage.className = "mt-6 text-center text-xl font-medium text-green-600";
+                participantForm.querySelector('button').disabled = true;
+                participantForm.querySelector('input').disabled = true;
+
+            } catch (error) {
+                console.error("Error al unirse al juego:", error);
+                participantMessage.textContent = "Error al unirse. Intenta de nuevo.";
+                participantMessage.className = "mt-6 text-center text-xl font-medium text-red-600";
+            }
+        }
+
+        // --- Funciones de Utilidad ---
+
+        /** Genera un color hexadecimal aleatorio brillante */
+        function getRandomColor() {
+            const h = Math.floor(Math.random() * 360);
+            const s = Math.floor(Math.random() * 20) + 70; // 70-90% saturación
+            const l = Math.floor(Math.random() * 20) + 50; // 50-70% luminosidad
+            return `hsl(${h}, ${s}%, ${l}%)`;
+        }
+
+
+        // --- Punto de Entrada Principal (Main) ---
+
+        async function main() {
+            // 1. Autenticar usuario
+            try {
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    await signInWithCustomToken(auth, __initial_auth_token);
+                } else {
+                    await signInAnonymously(auth);
+                }
+                userId = auth.currentUser ? auth.currentUser.uid : 'anon-user';
+                console.log("Autenticación exitosa, userId:", userId);
+            } catch (error) {
+                console.error("Error de autenticación:", error);
+                document.body.innerHTML = "<h1>Error de autenticación. No se puede cargar la aplicación.</h1>";
+                return;
+            }
+
+            // 2. Enrutador de Vistas
+            const urlParams = new URLSearchParams(window.location.search);
+            const gameIdFromUrl = urlParams.get('juego');
+
+            if (gameIdFromUrl) {
+                // Es un participante
+                hostView.classList.add('hidden');
+                participantView.classList.remove('hidden');
+                initParticipantView(gameIdFromUrl);
+            } else {
+                // Es un anfitrión
+                hostView.classList.remove('hidden');
+                participantView.classList.add('hidden');
+                
+                // Añadir listeners del anfitrión
+                newGameBtn.addEventListener('click', handleNewGame);
+                spinBtn.addEventListener('click', handleSpin);
+                endBtn.addEventListener('click', handleEndGame);
+                addForm.addEventListener('submit', handleAddParticipant);
+                closeModalBtn.addEventListener('click', closeWinnerModal);
+
+                // Dibujar ruleta vacía inicial
+                drawRoulette();
+            }
+        }
+
+        // Iniciar la aplicación cuando el DOM esté listo
+        document.addEventListener('DOMContentLoaded', main);
+
+    </script>
+</body>
+</html>
